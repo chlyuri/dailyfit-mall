@@ -289,18 +289,58 @@ function HomePage() {
 // ===================================================
 // 5. 화면: 상품 상세
 // ===================================================
+const productReviewKey = "dailyfit-product-review-v1";
+const validMeasurement = (value) => Number.isFinite(value) && value > 0;
+
+function ApprovedProductInfo(product) {
+  let info;
+  try {
+    info = JSON.parse(localStorage.getItem(productReviewKey))?.[product.id]?.approved;
+  } catch {
+    return "";
+  }
+  if (!info) return "";
+
+  const cols = product.measure?.cols;
+  const sizes = product.sizes.map(({ size }) => size);
+  const rows = info.measure?.rows;
+  const hasMeasure = cols?.length && rows && Object.keys(rows).length === sizes.length
+    && JSON.stringify(info.measure.cols) === JSON.stringify(cols) && sizes.every((size) =>
+    Array.isArray(rows[size]) && rows[size].length === cols.length && rows[size].every(validMeasurement));
+  const model = info.model;
+  const modelSize = sizes.find((size) => size === model?.size);
+  const hasModel = modelSize && validMeasurement(model.height) && validMeasurement(model.weight);
+
+  return `${hasMeasure ? `
+    <section id="denim-size" class="size-table denim-anchor" tabindex="-1">
+      <h4>실측 사이즈 (cm)</h4>
+      <table><thead><tr><th scope="col">사이즈</th>${cols.map((col) => `<th scope="col">${col}</th>`).join("")}</tr></thead>
+      <tbody>${sizes.map((size) => `<tr><th scope="row">${size}</th>${rows[size].map((value) => `<td>${value}</td>`).join("")}</tr>`).join("")}</tbody></table>
+    </section>` : ""}
+    ${hasModel ? `
+    <section class="size-table">
+      <h4>모델 정보</h4>
+      <p>모델 키 ${model.height}cm · 몸무게 ${model.weight}kg · 착용 사이즈 ${modelSize}</p>
+    </section>` : ""}`;
+}
+
+function syncDenimSizeTab() {
+  const tab = document.getElementById("denim-size-tab");
+  if (!tab) return;
+  tab.hidden = !document.getElementById("denim-size");
+  document.getElementById("denim-size-guide").hidden = tab.hidden;
+  if (tab.hidden && tab.classList.contains("on")) {
+    tab.classList.remove("on");
+    tab.removeAttribute("aria-current");
+    tab.parentElement.firstElementChild.classList.add("on");
+    tab.parentElement.firstElementChild.setAttribute("aria-current", "location");
+  }
+}
+
 function DetailPage() {
   const p = findProduct(state.productId);
   const improved = p.id === "denim";
   const detailImages = Array.from({ length: 12 }, (_, i) => `<div class="detail-img">상세 이미지 ${i + 1}/12</div>`).join("");
-  // 실측 사이즈 표: 상세 이미지 12장 아래, 페이지 맨 아래에 있음
-  const sizeTable = p.measure ? `
-    <div class="size-table${improved ? " denim-anchor" : ""}"${improved ? ' id="denim-size" tabindex="-1"' : ""}>
-      <h4>실측 사이즈 (cm)</h4>
-      <table><tr><th>사이즈</th>${p.measure.cols.map((c) => `<th>${c}</th>`).join("")}</tr>
-      ${Object.entries(p.measure.rows).map(([s, v]) => `<tr><td>${s}</td>${v.map((x) => `<td>${x}</td>`).join("")}</tr>`).join("")}
-      </table>
-    </div>` : "";
   const hero = `<div class="hero">${productImage(p, 220)}<span class="counter">1/5</span></div>
     <div class="info">
       <p class="brand">${p.brand} ›</p>
@@ -309,12 +349,12 @@ function DetailPage() {
       ${priceRow(p)}
       <p class="rv">★ ${p.rating} · 리뷰 ${p.reviews}</p>
     </div>`;
-  if (improved) return DenimDetail(p, hero, detailImages, sizeTable);
+  if (improved) return DenimDetail(p, hero, detailImages);
   return `${topBar(true)}
     ${hero}
     <div class="tabs"><span class="tab on">상품정보</span><span class="tab">리뷰 ${p.reviews}</span><span class="tab">문의</span></div>
     ${detailImages}
-    ${sizeTable}
+    <div id="approved-product-info">${ApprovedProductInfo(p)}</div>
     <p class="notice">배송: 결제 후 1~3일 이내 출고 · 교환/반품: 수령 후 7일 이내 신청 가능</p>
     <div class="bottom-bar">
       <button class="heart" aria-label="찜하기">♡</button>
@@ -327,10 +367,10 @@ const denimGuideKey = "dailyfit-denim-guide-seen";
 const denimDesktop = matchMedia("(min-width: 768px)");
 let denimGuideSeen = false;
 
-function DenimDetail(p, hero, detailImages, sizeTable) {
+function DenimDetail(p, hero, detailImages) {
   const tabs = [
     ["denim-info", "상세정보"],
-    ...(sizeTable ? [["denim-size", "사이즈표"]] : []),
+    ["denim-size", "사이즈표"],
     ...(p.reviews ? [["denim-review", "리뷰"]] : []),
     ["denim-delivery", "배송/교환"]
   ];
@@ -340,10 +380,10 @@ function DenimDetail(p, hero, detailImages, sizeTable) {
       <main class="denim-main">
         ${hero}
         <nav class="tabs" aria-label="상품 상세 메뉴">${tabs.map(([id, label], index) =>
-          `<button class="tab${index === 0 ? " on" : ""}" ${index === 0 ? 'aria-current="location"' : ""} onclick="jumpDenim(this, '${id}')">${label}</button>`).join("")}
+          `<button class="tab${index === 0 ? " on" : ""}" ${index === 0 ? 'aria-current="location"' : ""} ${id === "denim-size" ? 'id="denim-size-tab" hidden' : ""} onclick="jumpDenim(this, '${id}')">${label}</button>`).join("")}
         </nav>
         <section id="denim-info" class="denim-anchor" tabindex="-1">${detailImages}</section>
-        ${sizeTable}
+        <div id="approved-product-info">${ApprovedProductInfo(p)}</div>
         ${p.reviews ? `<section id="denim-review" class="denim-anchor denim-review" tabindex="-1">
           <h4>리뷰</h4><p class="rv">★ ${p.rating} · 리뷰 ${p.reviews}</p>
           ${(p.sizeReview?.similar ?? []).map((review) =>
@@ -368,7 +408,7 @@ function DenimDetail(p, hero, detailImages, sizeTable) {
         <b id="denim-guide-title">이용 안내</b>
         <button class="denim-close" aria-label="이용 안내 닫기" onclick="this.closest('dialog').close()">×</button>
       </div>
-      ${sizeTable ? "<p>상단 ‘사이즈표’ 탭을 누르면 실측 사이즈를 확인할 수 있어요.</p>" : ""}
+      <p id="denim-size-guide" hidden>상단 ‘사이즈표’ 탭을 누르면 실측 사이즈를 확인할 수 있어요.</p>
       ${options ? `<p class="desktop-copy">오른쪽 옵션 선택 영역에서 사이즈를 고를 수 있어요.</p>
         <p class="mobile-copy">하단의 옵션 선택창을 눌러 사이즈를 고르세요. 손잡이를 아래로 끌면 닫을 수 있어요.</p>` : ""}
     </dialog>`;
@@ -558,8 +598,19 @@ function render() {
   const denim = state.page === "detail" && state.productId === "denim";
   app.classList.toggle("denim-detail", denim);
   app.innerHTML = pages[state.page]();
-  if (denim) setupDenimDetail();
+  if (denim) {
+    syncDenimSizeTab();
+    setupDenimDetail();
+  }
 }
+window.addEventListener("storage", (event) => {
+  if (event.key !== productReviewKey && event.key !== null) return;
+  const info = document.getElementById("approved-product-info");
+  if (!info) return;
+  const approved = ApprovedProductInfo(findProduct(state.productId));
+  if (info.innerHTML.trim() !== approved.trim()) info.innerHTML = approved;
+  syncDenimSizeTab();
+});
 render();
 </script>
 </body>
